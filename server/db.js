@@ -14,7 +14,7 @@ export const db = new Database(resolved);
 // WAL mode improves concurrent reads; foreign keys enforce referential integrity.
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
-db.pragma('busy_timeout = 5000');
+  db.pragma('busy_timeout = 5000');
 
 export function initSchema() {
   db.exec(`
@@ -57,6 +57,7 @@ export function initSchema() {
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TEXT NOT NULL,
+      csrf_hash TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
       ip_address TEXT NOT NULL DEFAULT '',
@@ -64,6 +65,13 @@ export function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS csrf_tokens (
+      token_hash TEXT PRIMARY KEY,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_csrf_expires ON csrf_tokens(expires_at);
 
     CREATE TABLE IF NOT EXISTS password_reset_tokens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,6 +151,11 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_logs(actor_id);
   `);
+
+  // Forward-compatible migration for databases created before csrf_hash existed.
+  if (!db.prepare('PRAGMA table_info(sessions)').all().some((col) => col.name === 'csrf_hash')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN csrf_hash TEXT NOT NULL DEFAULT ""');
+  }
 }
 
 export function nowIso() {

@@ -42,6 +42,23 @@ test('CSRF protection rejects state-changing requests without a token', async ()
   assert.match(res.body.error, /CSRF/i);
 });
 
+test('CSRF works without a browser cookie (blocked third-party cookie / embedded preview)', async () => {
+  const csrfRes = await request(app).get('/api/auth/csrf');
+  const token = csrfRes.body.csrfToken;
+  assert.ok(token);
+  // No CSRF cookie sent back — server-side issued-token store validates it.
+  const login = await request(app).post('/api/auth/login')
+    .set('X-CSRF-Token', token)
+    .send({ email: 'admin@aurelia.estates', password: 'Admin@2026Secure!' });
+  assert.equal(login.status, 200);
+  assert.ok(login.body.csrfToken);
+
+  const forged = await request(app).post('/api/auth/login')
+    .set('X-CSRF-Token', 'a'.repeat(64))
+    .send({ email: 'admin@aurelia.estates', password: 'Admin@2026Secure!' });
+  assert.equal(forged.status, 403);
+});
+
 test('public property endpoints work and support filtering', async () => {
   const res = await request(app).get('/api/properties?city=Lisbon&limit=5');
   assert.equal(res.status, 200);

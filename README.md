@@ -47,7 +47,7 @@ Tabbed control room with RBAC-filtered navigation:
 | Password hashing | `bcryptjs`, 12 rounds (configurable) |
 | SQL injection | Parameterized `better-sqlite3` prepared statements everywhere; Zod query validation |
 | XSS | React auto-escaping; no `dangerouslySetInnerHTML`; `helmet` security headers |
-| CSRF | Double-submit token (`/api/auth/csrf` + `X-CSRF-Token`) + `Origin` header check; token rotated on login/register/logout |
+| CSRF | Session-bound / server-side issued CSRF token (`X-CSRF-Token`) + double-submit cookie check + `Origin` check; rotated on login/register/logout. Resilient when third-party cookies are blocked in embedded previews. |
 | Rate limiting | `express-rate-limit` on API, auth, login, inquiries, and writes; per-account lockout |
 | Sessions | Random 256-bit tokens, hashed at rest, `HttpOnly`, `SameSite=Lax`, `Secure` in production, expiry & sliding refresh |
 | Input validation | Zod schemas on all JSON bodies and query strings; request size limit (256 kb) |
@@ -93,6 +93,7 @@ See `.env.example`. Key variables:
 | `DATABASE_PATH` | No | SQLite file path (default `./data/aurelia.db`) |
 | `APP_URL` | No | Public origin for reset links (default `http://localhost:5173` in dev) |
 | `BCRYPT_ROUNDS` | No | bcrypt cost factor (default `12`) |
+| `COOKIE_SAMESITE` | No | Cookie `SameSite` policy: `lax` (default), `strict`, or `none`. Use `none` when the app is embedded in a cross-site iframe (requires HTTPS). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | No | Enable real password-reset emails. Without SMTP, development mode returns `devResetUrl` in the API response so the flow can be tested locally. |
 
 Never commit `.env` or any credential file.
@@ -125,7 +126,7 @@ Express serves the compiled `dist/` SPA and the API on the same origin (`PORT`, 
 ```bash
 npm test
 ```
-Covers CSRF enforcement, public filtering, registration least privilege, customer/agent/admin authorization boundaries, ownership checks, SQLi neutralization, input validation, and single-use password reset tokens.
+Covers CSRF enforcement (including blocked-cookie scenarios), public filtering, registration least privilege, customer/agent/admin authorization boundaries, ownership checks, SQLi neutralization, input validation, and single-use password reset tokens.
 
 ---
 
@@ -151,7 +152,7 @@ aurelia-estates/
 │   │   └── error.js            # Centralized error mapping
 │   ├── security/
 │   │   ├── password.js         # bcrypt, token generation, hashing, slugify
-│   │   ├── csrf.js             # Double-submit CSRF + Origin check
+│   │   ├── csrf.js             # Server-issued/session-bound CSRF + Origin check
 │   │   ├── rateLimit.js        # Rate limiters & client descriptors
 │   │   └── audit.js            # Audit event writer
 │   ├── routes/

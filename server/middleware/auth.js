@@ -95,19 +95,20 @@ export function createSession(res, req, userId, rememberMe = false) {
     userAgent: String(req.get('user-agent') || '').slice(0, 300),
   };
 
+  const sessionId = sha256(token);
   db.prepare(`
     INSERT INTO sessions (id, user_id, expires_at, ip_address, user_agent)
     VALUES (?, ?, ?, ?, ?)
-  `).run(sha256(token), userId, expiresAt, ip, userAgent);
+  `).run(sessionId, userId, expiresAt, ip, userAgent);
 
   res.cookie(config.sessionCookieName, token, {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: config.isProd,
+    sameSite: config.cookieSameSite,
+    secure: config.isProd || config.cookieSameSite === 'none',
     maxAge: ttl,
     path: '/',
   });
-  return token;
+  return sessionId;
 }
 
 export function destroySession(req, res) {
@@ -116,8 +117,8 @@ export function destroySession(req, res) {
   }
   res.clearCookie(config.sessionCookieName, {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: config.isProd,
+    sameSite: config.cookieSameSite,
+    secure: config.isProd || config.cookieSameSite === 'none',
     path: '/',
   });
 }

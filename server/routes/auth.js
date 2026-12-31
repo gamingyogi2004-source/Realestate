@@ -57,7 +57,7 @@ router.post('/register', authLimiter, validate(registerSchema), async (req, res,
       FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?
     `).get(info.lastInsertRowid);
 
-    createSession(res, req, user.id, false);
+    req.sessionId = createSession(res, req, user.id, false);
     const csrfToken = issueCsrfToken(req, res, true);
     audit(req, 'auth.register', { actorId: user.id, actorEmail: user.email, entityType: 'user', entityId: user.id });
 
@@ -112,7 +112,7 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res, next
 
     db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(row.id);
     // Rotate CSRF token on authentication to prevent session fixation.
-    createSession(res, req, row.id, rememberMe);
+    req.sessionId = createSession(res, req, row.id, rememberMe);
     const csrfToken = issueCsrfToken(req, res, true);
 
     const permissions = db.prepare(`
@@ -136,6 +136,8 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res, next
 router.post('/logout', requireAuth, (req, res) => {
   audit(req, 'auth.logout', { entityType: 'user', entityId: req.user.id });
   destroySession(req, res);
+  req.sessionId = null;
+  req.user = null;
   const csrfToken = issueCsrfToken(req, res, true);
   res.json({ ok: true, csrfToken });
 });

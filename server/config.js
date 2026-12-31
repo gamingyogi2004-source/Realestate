@@ -10,6 +10,9 @@ export const config = {
   dbPath: process.env.DATABASE_PATH || './data/aurelia.db',
   sessionCookieName: 'aurelia_sid',
   csrfCookieName: 'aurelia_csrf',
+  cookieSameSite: ['strict', 'lax', 'none'].includes(process.env.COOKIE_SAMESITE)
+    ? process.env.COOKIE_SAMESITE
+    : 'lax',
   sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
   rememberMeTtlMs: 30 * 24 * 60 * 60 * 1000,
   resetTokenTtlMs: 30 * 60 * 1000,

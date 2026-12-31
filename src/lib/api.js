@@ -1,43 +1,53 @@
 let csrfToken = null;
 
-export async function apiFetch(path, options = {}) {
-  const { method = 'GET', body, ...rest } = options;
-  if (!csrfToken) {
-    try {
-      const r = await fetch('/api/auth/csrf', { credentials: 'same-origin' });
-      const data = await r.json();
-      csrfToken = data.csrfToken;
-    } catch {
-      // retry on mutating request below
-    }
-  }
-
-  const headers = { ...(rest.headers || {}) };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
-    headers['X-CSRF-Token'] = csrfToken || '';
-  }
-
-  const response = await fetch(path, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    ...rest,
-  });
-
+async function parseResponse(response) {
   const text = await response.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { error: 'Unexpected response' }; }
+  return { response, data };
+}
 
-  // CSRF cookie may have been rotated (login/logout)
-  if (data.csrfToken) csrfToken = data.csrfToken;
-  if (response.status === 403 && data.error?.includes('CSRF')) {
-    const r = await fetch('/api/auth/csrf', { credentials: 'same-origin' });
-    const fresh = await r.json();
-    csrfToken = fresh.csrfToken;
-    throw new Error('Security token refreshed. Please try again.');
+async function fetchCsrf() {
+  const r = await fetch('/api/auth/csrf', { credentials: 'same-origin' });
+  const data = await r.json();
+  csrfToken = data.csrfToken;
+  return csrfToken;
+}
+
+export async function apiFetch(path, options = {}) {
+  const { method = 'GET', body, ...rest } = options;
+  const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+
+  if (!csrfToken) await fetchCsrf();
+
+  const send = async (token) => {
+    const headers = { ...(rest.headers || {}) };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (isMutation) headers['X-CSRF-Token'] = token || '';
+    const result = await parseResponse(await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      ...rest,
+    }));
+    if (result.data.csrfToken) csrfToken = result.data.csrfToken;
+    return result;
+  };
+
+  let { response, data } = await send(csrfToken);
+
+  // Refresh the CSRF token and retry transparently once (e.g. after cookie rotation).
+  if (response.status === 403 && (data.error?.includes('CSRF') || data.error?.includes('Origin'))) {
+    await fetchCsrf();
+    if (isMutation) {
+      ({ response, data } = await send(csrfToken));
+    }
+    if (response.status === 403 && (data.error?.includes('CSRF') || data.error?.includes('Origin'))) {
+      throw new Error('Security check failed. Please refresh the page and try again.');
+    }
   }
+
   if (!response.ok) {
     const err = new Error(data.error || `Request failed (${response.status})`);
     err.status = response.status;
