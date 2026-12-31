@@ -218,7 +218,16 @@ router.get('/activity', requirePermission('analytics:read'), (req, res) => {
     FROM inquiries WHERE created_at >= datetime('now', ?)
     GROUP BY date(created_at) ORDER BY day ASC
   `).all(`-${days} days`);
-  return res.json({ events: rows, inquiries });
+
+  // Fill missing days so charts render a continuous timeline.
+  const eventMap = new Map(rows.map((r) => [r.day, r.count]));
+  const inquiryMap = new Map(inquiries.map((r) => [r.day, r.count]));
+  const series = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    series.push({ day: d, count: eventMap.get(d) || 0, inquiries: inquiryMap.get(d) || 0 });
+  }
+  return res.json({ events: series, inquiries });
 });
 
 export default router;
